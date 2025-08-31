@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vibe Meme Generator – Prototype</title>
+  <style>
+    :root{
+      --bg:#0b0f19; --card:#131a2a; --fg:#e8ecf1; --muted:#9fb0c1; --acc:#67e8f9;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial; background:linear-gradient(160deg,#0b0f19,#0a1020); color:var(--fg)}
+    header{padding:24px 16px; text-align:center}
+    header h1{margin:0; font-size:28px; letter-spacing:.2px}
+    header p{margin:8px 0 0; color:var(--muted)}
+    .wrap{max-width:1050px; margin:0 auto; padding:16px; display:grid; grid-template-columns:380px 1fr; gap:16px}
+    .card{background:var(--card); border:1px solid rgba(255,255,255,.07); padding:16px; border-radius:18px; box-shadow:0 8px 40px rgba(0,0,0,.35)}
+    label{display:block; margin:8px 0 6px; color:var(--muted); font-size:14px}
+    input[type="text"], input[type="url"], textarea{
+      width:100%; padding:12px 14px; background:#0f1524; color:var(--fg); border:1px solid rgba(255,255,255,.08);
+      border-radius:12px; outline:none; font-size:15px
+    }
+    textarea{min-height:72px; resize:vertical}
+    .row{display:flex; gap:10px}
+    .btn{appearance:none; border:0; background:var(--acc); color:#041018; font-weight:700; padding:12px 14px; border-radius:12px; cursor:pointer}
+    .btn.ghost{background:transparent; color:var(--fg); border:1px solid rgba(255,255,255,.15)}
+    canvas{width:100%; height:auto; border-radius:16px; background:#000}
+    .hint{font-size:12px; color:var(--muted); margin-top:4px}
+    .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+    .template{background:#0f1524; border:1px solid rgba(255,255,255,.08); padding:10px; border-radius:12px; cursor:pointer; text-align:center}
+    .template:hover{outline:2px solid var(--acc)}
+    footer{padding:24px; text-align:center; color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Vibe Meme Generator — Prototype</h1>
+    <p>Upload an image or paste a URL, add top/bottom text, then export as PNG. Built for quick meme experiments.</p>
+  </header>
+  <div class="wrap">
+    <section class="card">
+      <label>Image URL</label>
+      <input id="imgUrl" type="url" placeholder="https://example.com/image.jpg"/>
+      <div class="row" style="margin-top:8px">
+        <input id="file" type="file" accept="image/*" class="btn ghost"/>
+        <button class="btn" onclick="loadImage()">Load</button>
+      </div>
+
+      <label style="margin-top:14px">Top Text</label>
+      <input id="topText" type="text" placeholder="WHEN THE COIN…"/>
+
+      <label>Bottom Text</label>
+      <input id="bottomText" type="text" placeholder="…DUMPS RIGHT AFTER YOU BUY"/>
+
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1">
+          <label>Text Size</label>
+          <input id="fontSize" type="text" value="64"/>
+        </div>
+        <div style="flex:1">
+          <label>Padding</label>
+          <input id="pad" type="text" value="24"/>
+        </div>
+      </div>
+
+      <label style="margin-top:14px">Starter Templates</label>
+      <div class="grid">
+        <button class="template" onclick="preset('POV: 2:37 AM','ONE LAST TRADE')">POV</button>
+        <button class="template" onclick="preset('SELLS EARLY','PUMPS 40%')">Sells Early</button>
+        <button class="template" onclick="preset('ONLY SCALPS','(UNTIL CA DROPS)')">Only Scalps</button>
+      </div>
+
+      <div class="row" style="margin-top:16px">
+        <button class="btn" onclick="render()">Render</button>
+        <button class="btn ghost" onclick="downloadPNG()">Download PNG</button>
+      </div>
+      <p class="hint">Tip: Drag text size/padding to tune the vibe. Works offline once loaded.</p>
+    </section>
+
+    <section class="card">
+      <canvas id="c" width="1080" height="1080"></canvas>
+    </section>
+  </div>
+
+  <footer>
+    <small>Prototype. No tracking, no uploads. All generation happens in your browser.</small>
+  </footer>
+
+  <script>
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  let baseImg = new Image();
+  baseImg.crossOrigin = 'anonymous';
+
+  function loadImage(){
+    const url = document.getElementById('imgUrl').value.trim();
+    const file = document.getElementById('file').files[0];
+    if(file){
+      const reader = new FileReader();
+      reader.onload = e => { baseImg.onload = render; baseImg.src = e.target.result; };
+      reader.readAsDataURL(file);
+    } else if(url){
+      baseImg.onload = render;
+      baseImg.src = url;
+    } else {
+      alert('Provide an image URL or upload a file.');
+    }
+  }
+
+  function preset(top, bottom){
+    document.getElementById('topText').value = top;
+    document.getElementById('bottomText').value = bottom;
+    render();
+  }
+
+  function drawStrokeText(text, x, y, size){
+    ctx.font = `700 ${size}px Impact, Arial Black, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = Math.max(6, size*0.08);
+    ctx.strokeStyle = '#000';
+    ctx.fillStyle = '#fff';
+    const lines = wrapText(text, c.width * 0.9);
+    let yy = y;
+    for(const line of lines){
+      ctx.strokeText(line, x, yy);
+      ctx.fillText(line, x, yy);
+      yy += size * 1.15;
+    }
+  }
+
+  function wrapText(text, maxWidth){
+    const words = text.split(' ');
+    const lines = []; let line = '';
+    const size = parseInt(document.getElementById('fontSize').value || '64', 10);
+    ctx.font = `700 ${size}px Impact, Arial Black, sans-serif`;
+    for(const w of words){
+      const test = line ? line + ' ' + w : w;
+      if(ctx.measureText(test).width > maxWidth){
+        lines.push(line); line = w;
+      } else { line = test; }
+    }
+    if(line) lines.push(line);
+    return lines;
+  }
+
+  function render(){
+    const pad = parseInt(document.getElementById('pad').value || '24', 10);
+    const size = parseInt(document.getElementById('fontSize').value || '64', 10);
+    const top = (document.getElementById('topText').value || '').toUpperCase();
+    const bottom = (document.getElementById('bottomText').value || '').toUpperCase();
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0,0,c.width,c.height);
+
+    // Fit image into square canvas with letterbox
+    if(baseImg && baseImg.width){
+      const r = Math.min(c.width/baseImg.width, c.height/baseImg.height);
+      const w = baseImg.width * r, h = baseImg.height * r;
+      const x = (c.width - w)/2, y = (c.height - h)/2;
+      ctx.drawImage(baseImg, x, y, w, h);
+    }
+
+    // Top & bottom text with meme-style stroke
+    drawStrokeText(top, c.width/2, pad + size, size);
+    // measure bottom block height
+    const lines = wrapText(bottom, c.width * 0.9);
+    const totalH = lines.length * size * 1.15;
+    drawStrokeText(bottom, c.width/2, c.height - pad - totalH + size*0.1, size);
+  }
+
+  function downloadPNG(){
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = 'meme.png';
+    a.click();
+  }
+
+  // Demo image if none loaded
+  baseImg.onload = render;
+  baseImg.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080">
+    <defs>
+      <linearGradient id="g" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stop-color="#0b0f19"/>
+        <stop offset="1" stop-color="#101a33"/>
+      </linearGradient>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#g)"/>
+    <g fill="#67e8f9" opacity="0.9">
+      <circle cx="860" cy="210" r="14"/>
+      <circle cx="820" cy="180" r="6"/>
+      <circle cx="905" cy="240" r="8"/>
+    </g>
+    <rect x="320" y="520" width="440" height="260" rx="12" fill="#0f1524" stroke="#314a7a"/>
+    <rect x="338" y="540" width="404" height="180" rx="8" fill="#0b0f19"/>
+    <text x="540" y="760" font-family="Arial Black, Impact" font-size="32" fill="#9fb0c1" text-anchor="middle">DROP YOUR IMAGE</text>
+  </svg>`);
+  </script>
+</body>
+</html>
